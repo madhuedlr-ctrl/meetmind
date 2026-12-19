@@ -1,0 +1,179 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile and workspace preferences.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 254 },
+        "memoryOn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "displayName", "email", "memoryOn", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMeta": {
+      "title": "WorkspaceMeta",
+      "description": "Per-user workspace counters and isolation state.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspace": { "type": "string", "enum": ["live", "sample"] },
+        "totalRecalls": { "type": "number" },
+        "sampleSeeded": { "type": "boolean" },
+        "activeWorkspace": { "type": "string", "enum": ["live", "sample"] },
+        "defaultView": { "type": "string", "enum": ["overview", "meetings", "prep", "assistant"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "updatedAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "A customer or internal meeting record owned by a single user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspace": { "type": "string", "enum": ["live", "sample"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "client": { "type": "string", "maxLength": 160 },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "time": { "type": "string", "maxLength": 16 },
+        "participants": { "type": "array" },
+        "status": { "type": "string", "enum": ["upcoming", "completed", "cancelled"] },
+        "agenda": { "type": "string", "maxLength": 5000 },
+        "transcript": { "type": "string", "maxLength": 120000 },
+        "notes": { "type": "string", "maxLength": 20000 },
+        "summary": { "type": "string", "maxLength": 8000 },
+        "topics": { "type": "array" },
+        "decisions": { "type": "array" },
+        "concerns": { "type": "array" },
+        "commitments": { "type": "array" },
+        "followupDraft": { "type": "string", "maxLength": 15000 },
+        "retained": { "type": "boolean" },
+        "hindsightDocId": { "type": "string", "maxLength": 180 },
+        "retainedAt": { "type": "string", "format": "date-time" },
+        "committedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspace", "title", "client", "date", "time", "participants", "status", "agenda", "transcript", "notes", "summary", "topics", "decisions", "concerns", "commitments", "retained", "createdAt", "updatedAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "An action item or commitment tracked per user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspace": { "type": "string", "enum": ["live", "sample"] },
+        "meetingId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "owner": { "type": "string", "maxLength": 120 },
+        "due": { "type": "string", "maxLength": 10 },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "done"] },
+        "done": { "type": "boolean" },
+        "ai": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspace", "title", "description", "owner", "due", "priority", "status", "done", "ai", "createdAt", "updatedAt"]
+    },
+    "Brief": {
+      "title": "Brief",
+      "description": "Persisted meeting preparation brief with retrieved memory citations.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspace": { "type": "string", "enum": ["live", "sample"] },
+        "meetingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "meetingTitle": { "type": "string", "maxLength": 200 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "memories": { "type": "array" },
+        "memoryError": { "type": "string", "maxLength": 1000 },
+        "model": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspace", "meetingId", "meetingTitle", "content", "memories", "memoryError", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "AI Assistant conversation thread header.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspace": { "type": "string", "enum": ["live", "sample"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "messageCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspace", "title", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message inside an AI Assistant conversation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "content": { "type": "string", "minLength": 1, "maxLength": 30000 },
+        "memories": { "type": "array" },
+        "memoryError": { "type": "string", "maxLength": 1000 },
+        "usedMemory": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "role", "content", "memories", "memoryError", "usedMemory", "createdAt"]
+    },
+    "RecallLog": {
+      "title": "RecallLog",
+      "description": "Audit log of memory recall queries executed by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspace": { "type": "string", "enum": ["live", "sample"] },
+        "query": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "count": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "workspace", "query", "count", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and memory preference, strictly owner-only."
+    },
+    "/users/{userId}/meta/{docId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Workspace counters, preferences, and sample-workspace flag."
+    },
+    "/users/{userId}/meetings/{meetingId}": {
+      "schema": { "$ref": "#/entities/Meeting" },
+      "description": "Meetings owned by userId, partitioned by workspace (live vs sample)."
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Commitments and follow-up tasks owned by userId."
+    },
+    "/users/{userId}/briefs/{briefId}": {
+      "schema": { "$ref": "#/entities/Brief" },
+      "description": "Persisted meeting preparation briefs owned by userId."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "AI Assistant conversation threads owned by userId."
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Individual messages inside a conversation owned by userId."
+    },
+    "/users/{userId}/recalls/{recallId}": {
+      "schema": { "$ref": "#/entities/RecallLog" },
+      "description": "Memory recall search logs owned by userId."
+    }
+  }
+}

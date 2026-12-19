@@ -1,0 +1,385 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global hardened primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBoundedString(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+
+    function isValidWorkspace(w) {
+      return w is string && w in ['live', 'sample'];
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'email', 'memoryOn', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'email', 'memoryOn', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.ownerId)
+        && isBoundedString(data.displayName, 1, 120)
+        && isBoundedString(data.email, 3, 254)
+        && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && data.memoryOn is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMeta(data, userId) {
+      return data.keys().hasAll(['ownerId', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspace', 'totalRecalls', 'sampleSeeded', 'activeWorkspace', 'defaultView', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (!('workspace' in data) || isValidWorkspace(data.workspace))
+        && (!('activeWorkspace' in data) || isValidWorkspace(data.activeWorkspace))
+        && (!('totalRecalls' in data) || (data.totalRecalls is number && data.totalRecalls >= 0 && data.totalRecalls <= 10000000))
+        && (!('sampleSeeded' in data) || data.sampleSeeded is bool)
+        && (!('defaultView' in data) || (data.defaultView is string && data.defaultView in ['overview', 'meetings', 'prep', 'assistant']))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMeeting(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'workspace', 'title', 'client', 'date', 'time', 'participants',
+          'status', 'agenda', 'transcript', 'notes', 'summary', 'topics',
+          'decisions', 'concerns', 'commitments', 'retained', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'workspace', 'title', 'client', 'date', 'time', 'participants',
+          'status', 'agenda', 'transcript', 'notes', 'summary', 'topics',
+          'decisions', 'concerns', 'commitments', 'followupDraft', 'retained',
+          'hindsightDocId', 'retainedAt', 'committedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidWorkspace(data.workspace)
+        && isBoundedString(data.title, 1, 200)
+        && isBoundedString(data.client, 0, 160)
+        && isBoundedString(data.date, 10, 10)
+        && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isBoundedString(data.time, 0, 16)
+        && isValidStringList(data.participants, 50)
+        && data.status is string && data.status in ['upcoming', 'completed', 'cancelled']
+        && isBoundedString(data.agenda, 0, 5000)
+        && isBoundedString(data.transcript, 0, 120000)
+        && isBoundedString(data.notes, 0, 20000)
+        && isBoundedString(data.summary, 0, 8000)
+        && isValidStringList(data.topics, 40)
+        && isValidStringList(data.decisions, 60)
+        && isValidStringList(data.concerns, 60)
+        && isValidStringList(data.commitments, 60)
+        && (!('followupDraft' in data) || isBoundedString(data.followupDraft, 0, 15000))
+        && data.retained is bool
+        && (!('hindsightDocId' in data) || isBoundedString(data.hindsightDocId, 0, 180))
+        && (!('retainedAt' in data) || data.retainedAt is timestamp)
+        && (!('committedAt' in data) || data.committedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTask(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'workspace', 'title', 'description', 'owner', 'due',
+          'priority', 'status', 'done', 'ai', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'workspace', 'meetingId', 'title', 'description', 'owner', 'due',
+          'priority', 'status', 'done', 'ai', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidWorkspace(data.workspace)
+        && (!('meetingId' in data) || data.meetingId == '' || isValidId(data.meetingId))
+        && isBoundedString(data.title, 1, 300)
+        && isBoundedString(data.description, 0, 4000)
+        && isBoundedString(data.owner, 0, 120)
+        && isBoundedString(data.due, 0, 10)
+        && (data.due == '' || data.due.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        && data.priority is string && data.priority in ['low', 'medium', 'high']
+        && data.status is string && data.status in ['open', 'in_progress', 'done']
+        && data.done is bool
+        && data.ai is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBrief(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'workspace', 'meetingId', 'meetingTitle', 'content',
+          'memories', 'memoryError', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'workspace', 'meetingId', 'meetingTitle', 'content',
+          'memories', 'memoryError', 'model', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidWorkspace(data.workspace)
+        && isValidId(data.meetingId)
+        && isBoundedString(data.meetingTitle, 0, 200)
+        && isBoundedString(data.content, 1, 50000)
+        && isValidStringList(data.memories, 40)
+        && isBoundedString(data.memoryError, 0, 1000)
+        && (!('model' in data) || isBoundedString(data.model, 0, 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data, userId) {
+      return data.keys().hasAll(['ownerId', 'workspace', 'title', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'workspace', 'title', 'messageCount', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidWorkspace(data.workspace)
+        && isBoundedString(data.title, 1, 160)
+        && data.messageCount is number && data.messageCount >= 0 && data.messageCount <= 5000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.keys().hasAll(['ownerId', 'role', 'content', 'memories', 'memoryError', 'usedMemory', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'role', 'content', 'memories', 'memoryError', 'usedMemory', 'createdAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.role is string && data.role in ['user', 'assistant']
+        && isBoundedString(data.content, 1, 30000)
+        && isValidStringList(data.memories, 40)
+        && isBoundedString(data.memoryError, 0, 1000)
+        && data.usedMemory is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRecallLog(data, userId) {
+      return data.keys().hasAll(['ownerId', 'workspace', 'query', 'count', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'workspace', 'query', 'count', 'createdAt'])
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidWorkspace(data.workspace)
+        && isBoundedString(data.query, 1, 500)
+        && data.count is number && data.count >= 0 && data.count <= 1000
+        && data.createdAt is timestamp;
+    }
+
+    // --- /users/{userId} (PII strictly owner-only; no listing) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'memoryOn', 'updatedAt']);
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      // --- /users/{userId}/meta/{docId} ---
+      match /meta/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidWorkspaceMeta(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(docId)
+          && isValidWorkspaceMeta(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['workspace', 'totalRecalls', 'sampleSeeded', 'activeWorkspace', 'defaultView', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(docId);
+      }
+
+      // --- /users/{userId}/meetings/{meetingId} ---
+      match /meetings/{meetingId} {
+        allow get: if isValidId(userId) && isValidId(meetingId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(meetingId)
+          && isValidMeeting(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(meetingId)
+          && isValidMeeting(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspace == existing().workspace
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'client', 'date', 'time', 'participants', 'status',
+              'agenda', 'transcript', 'notes', 'summary', 'topics',
+              'decisions', 'concerns', 'commitments', 'followupDraft', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'summary', 'topics', 'decisions', 'concerns', 'commitments',
+              'status', 'committedAt', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'retained', 'hindsightDocId', 'retainedAt', 'updatedAt'
+            ])
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(meetingId) && existing().ownerId == request.auth.uid;
+      }
+
+      // --- /users/{userId}/tasks/{taskId} ---
+      match /tasks/{taskId} {
+        allow get: if isValidId(userId) && isValidId(taskId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isValidTask(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            !('meetingId' in incoming())
+            || incoming().meetingId == ''
+            || exists(/databases/$(database)/documents/users/$(userId)/meetings/$(incoming().meetingId))
+          );
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(taskId)
+          && isValidTask(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspace == existing().workspace
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'owner', 'due', 'priority', 'status', 'done', 'meetingId', 'updatedAt'
+          ])
+          && (
+            !('meetingId' in incoming())
+            || incoming().meetingId == ''
+            || exists(/databases/$(database)/documents/users/$(userId)/meetings/$(incoming().meetingId))
+          );
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(taskId) && existing().ownerId == request.auth.uid;
+      }
+
+      // --- /users/{userId}/briefs/{briefId} ---
+      match /briefs/{briefId} {
+        allow get: if isValidId(userId) && isValidId(briefId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(briefId)
+          && isValidBrief(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId)/meetings/$(incoming().meetingId));
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(briefId)
+          && isValidBrief(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspace == existing().workspace
+          && incoming().meetingId == existing().meetingId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'meetingTitle', 'content', 'memories', 'memoryError', 'model', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(briefId) && existing().ownerId == request.auth.uid;
+      }
+
+      // --- /users/{userId}/conversations/{conversationId} ---
+      match /conversations/{conversationId} {
+        allow get: if isValidId(userId) && isValidId(conversationId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && isValidConversation(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(conversationId)
+          && isValidConversation(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().workspace == existing().workspace
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'messageCount', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(conversationId) && existing().ownerId == request.auth.uid;
+
+        // --- /users/{userId}/conversations/{conversationId}/messages/{messageId} ---
+        match /messages/{messageId} {
+          allow get: if isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+          allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+          allow create: if isVerifiedOwner(userId)
+            && isValidId(userId)
+            && isValidId(conversationId)
+            && isValidId(messageId)
+            && isValidChatMessage(incoming(), userId)
+            && incoming().createdAt == request.time
+            && exists(/databases/$(database)/documents/users/$(userId)/conversations/$(conversationId));
+          allow update: if false;
+          allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(conversationId) && isValidId(messageId) && existing().ownerId == request.auth.uid;
+        }
+      }
+
+      // --- /users/{userId}/recalls/{recallId} ---
+      match /recalls/{recallId} {
+        allow get: if isValidId(userId) && isValidId(recallId) && isOwner(userId) && (resource == null || existing().ownerId == request.auth.uid);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(userId)
+          && isValidId(recallId)
+          && isValidRecallLog(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(recallId) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}
